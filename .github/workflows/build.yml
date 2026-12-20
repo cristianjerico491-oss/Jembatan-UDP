@@ -15,7 +15,9 @@ jobs:
 
       - name: Download AML SDK
         run: |
-          git clone --depth 1 https://github.com aml_temp
+          HOST="github.com"
+          REPO="RusJJ/AndroidModLoader.git"
+          git clone --depth 1 "https://${HOST}/${REPO}" aml_temp
           mkdir -p mod
           cp -r aml_temp/template_of_mod/mod/* mod/
 
