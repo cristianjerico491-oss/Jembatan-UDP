@@ -42,7 +42,7 @@ void InitUDP() {
 
 // Hook sederhana pada fungsi Game Process (berjalan tiap frame)
 void (*ProcessGame)();
-void Hook_ProcessGame() {
+void HookOf_ProcessGame() {    
     ProcessGame();
 
     if (sockfd < 0 || !FindPlayerPed) return;
