@@ -64,13 +64,13 @@ extern "C" void OnModLoad() {
 
     InitUDP();
 
-    void* symFindPlayer = aml->GetSym(pGameLib, "_Z13FindPlayerPedi");
-    if (symFindPlayer) {
+    uintptr_t symFindPlayer = aml->GetSym(pGameLib, "_Z13FindPlayerPedi");
+    if (symFindPlayer != 0) {
         SET_TO(FindPlayerPed, symFindPlayer);
     }
 
-    void* symProcess = aml->GetSym(pGameLib, "_ZN5CGame7ProcessEv");
-    if (symProcess) {
+    uintptr_t symProcess = aml->GetSym(pGameLib, "_ZN5CGame7ProcessEv");
+    if (symProcess != 0) {
         HOOK(ProcessGame, symProcess);
         LOGI("Hook CGame::Process berhasil dipasang!");
     } else {
