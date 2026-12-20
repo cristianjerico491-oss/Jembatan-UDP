@@ -26,48 +26,12 @@ struct CMatrix {
 };
 
 void* (*FindPlayerPed)(int playerId) = nullptr;
-uintptr_t* pPedPool = nullptr;
 
-// Helper untuk membaca matriks posisi Entity (Player/NPC)
 CMatrix* GetEntityMatrix(void* entity) {
     if (!entity) return nullptr;
-    return *(CMatrix**)((uintptr_t)entity + 0x14);
-}
-
-// Cari 1 NPC terdekat dalam radius 5 meter dari CJ
-void* FindNearestPed(void* player, float maxDist) {
-    if (!pPedPool || !*pPedPool) return nullptr;
-    CMatrix* pMat = GetEntityMatrix(player);
-    if (!pMat) return nullptr;
-
-    uintptr_t pool = *pPedPool;
-    uintptr_t objects = *(uintptr_t*)(pool + 0x00);
-    uint8_t* byteMap  = *(uint8_t**)(pool + 0x04);
-    int size          = *(int*)(pool + 0x08);
-
-    void* bestPed = nullptr;
-    float bestDist = maxDist;
-
-    for (int i = 0; i < size; i++) {
-        if ((byteMap[i] & 0x80) == 0) {
-            void* ped = (void*)(objects + i * 0x7C4); // Ukuran CPed GTA SA Android
-            if (ped == player) continue;
-
-            CMatrix* mat = GetEntityMatrix(ped);
-            if (!mat) continue;
-
-            float dx = mat->pos.x - pMat->pos.x;
-            float dy = mat->pos.y - pMat->pos.y;
-            float dz = mat->pos.z - pMat->pos.z;
-            float dist = sqrtf(dx*dx + dy*dy + dz*dz);
-
-            if (dist < bestDist) {
-                bestDist = dist;
-                bestPed = ped;
-            }
-        }
-    }
-    return bestPed;
+    uintptr_t matPtr = *(uintptr_t*)((uintptr_t)entity + 0x14);
+    if (matPtr < 0x10000) return nullptr;
+    return (CMatrix*)matPtr;
 }
 
 void InitUDP() {
@@ -94,23 +58,27 @@ void HookOf_ProcessGame() {
     void* player = FindPlayerPed(-1);
     if (!player) return;
 
-    // Cari NPC terdekat dalam jarak 3 meter
-    void* nearest = FindNearestPed(player, 3.0f);
-    if (nearest) {
-        CMatrix* nMat = GetEntityMatrix(nearest);
+    // Pastikan CJ sudah masuk ke dunia game (bukan di layar loading hitam)
+    CMatrix* pMat = GetEntityMatrix(player);
+    if (!pMat || (pMat->pos.x == 0.0f && pMat->pos.y == 0.0f)) return;
+
+    // Ambil NPC yang sedang ditarget/dipukul CJ (offset 0x79C di CPlayerPed 32-bit)
+    uintptr_t targetAddr = *(uintptr_t*)((uintptr_t)player + 0x79C);
+    void* targetPed = (targetAddr > 0x10000) ? (void*)targetAddr : nullptr;
+
+    if (targetPed && targetPed != player) {
+        CMatrix* nMat = GetEntityMatrix(targetPed);
         if (nMat) {
-            if (activeTargetPed != nearest) {
-                activeTargetPed = nearest;
+            if (activeTargetPed != targetPed) {
+                activeTargetPed = targetPed;
                 basePos = nMat->pos;
-                // Kirim gaya dorong kuat ke Godot saat target baru terkunci
-                CMatrix* pMat = GetEntityMatrix(player);
-                float fx = pMat ? pMat->up.x * 12.0f : 5.0f;
-                float fy = pMat ? pMat->up.y * 12.0f : 5.0f;
+
+                float fx = pMat->up.x * 15.0f;
+                float fy = pMat->up.y * 15.0f;
                 char hitMsg[64];
-                snprintf(hitMsg, sizeof(hitMsg), "HIT,%.2f,%.2f,8.0", fx, fy);
+                snprintf(hitMsg, sizeof(hitMsg), "HIT,%.2f,%.2f,10.0", fx, fy);
                 sendto(sockfd, hitMsg, strlen(hitMsg), 0, (struct sockaddr*)&godotAddr, sizeof(godotAddr));
             } else {
-                // Kirim ping ringan agar Godot terus membalas posisi terbarunya
                 const char* ping = "PING";
                 sendto(sockfd, ping, strlen(ping), 0, (struct sockaddr*)&godotAddr, sizeof(godotAddr));
             }
@@ -119,7 +87,7 @@ void HookOf_ProcessGame() {
         activeTargetPed = nullptr;
     }
 
-    // Terima hasil fisika dari Godot dan terapkan ke NPC target
+    // Terima balasan posisi & kemiringan dari Godot
     char buffer[128];
     socklen_t len = sizeof(godotAddr);
     int n = recvfrom(sockfd, buffer, sizeof(buffer) - 1, 0, (struct sockaddr*)&godotAddr, &len);
@@ -129,7 +97,6 @@ void HookOf_ProcessGame() {
         if (sscanf(buffer, "POS,%f,%f,%f,%f,%f,%f", &gx, &gy, &gz, &rx, &ry, &rz) == 6) {
             CMatrix* tMat = GetEntityMatrix(activeTargetPed);
             if (tMat) {
-                // Terapkan pergeseran posisi & kemiringan rotasi dari fisika Godot
                 tMat->pos.x = basePos.x + gx;
                 tMat->pos.y = basePos.y + gy;
                 tMat->up.z  = sinf(rx);
@@ -147,9 +114,6 @@ extern "C" void OnModLoad() {
 
     uintptr_t symFindPlayer = aml->GetSym(pGameLib, "_Z13FindPlayerPedi");
     if (symFindPlayer != 0) SET_TO(FindPlayerPed, symFindPlayer);
-
-    uintptr_t symPedPool = aml->GetSym(pGameLib, "_ZN6CPools11ms_pPedPoolE");
-    if (symPedPool != 0) SET_TO(pPedPool, symPedPool);
 
     uintptr_t symProcess = aml->GetSym(pGameLib, "_ZN5CGame7ProcessEv");
     if (symProcess != 0) HOOK(ProcessGame, symProcess);
