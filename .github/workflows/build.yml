@@ -17,7 +17,7 @@ jobs:
         run: |
           git clone --depth 1 https://github.com aml_temp
           mkdir -p mod
-          cp -r aml_temp/mod/* mod/
+          cp -r aml_temp/template_of_mod/mod/* mod/
 
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
