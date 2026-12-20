@@ -13,6 +13,12 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Download AML SDK
+        run: |
+          git clone --depth 1 https://github.com aml_temp
+          mkdir -p mod
+          cp -r aml_temp/mod/* mod/
+
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
         with:
