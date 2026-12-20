@@ -9,6 +9,7 @@
 #include <cstdio>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "GodotPhysics", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "GodotPhysics", __VA_ARGS__)
 
 MYMOD(net.user.godotphysics, GodotPhysicsBridge, 1.0, User)
 
@@ -16,19 +17,14 @@ int sockfd = -1;
 struct sockaddr_in godotAddr;
 uintptr_t pGameLib = 0;
 
-struct CVector { float x, y, z; };
-struct CMatrix {
-    CVector right; uint32_t pad1;
-    CVector up;    uint32_t pad2;
-    CVector at;    uint32_t pad3;
-    CVector pos;   uint32_t pad4;
-};
-
-void* (*FindPlayerPed)(int playerId);
+void* (*FindPlayerPed)(int playerId) = nullptr;
 
 void InitUDP() {
     sockfd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (sockfd < 0) return;
+    if (sockfd < 0) {
+        LOGE("Gagal membuat socket UDP");
+        return;
+    }
 
     int flags = fcntl(sockfd, F_GETFL, 0);
     fcntl(sockfd, F_SETFL, flags | O_NONBLOCK);
@@ -37,11 +33,12 @@ void InitUDP() {
     godotAddr.sin_family = AF_INET;
     godotAddr.sin_port = htons(8888);
     inet_pton(AF_INET, "127.0.0.1", &godotAddr.sin_addr);
+    LOGI("Socket UDP siap menuju 127.0.0.1:8888");
 }
 
-void (*ProcessGame)();
+void (*ProcessGame)() = nullptr;
 void HookOf_ProcessGame() {
-    ProcessGame();
+    if (ProcessGame) ProcessGame();
 
     if (sockfd < 0 || !FindPlayerPed) return;
     void* player = FindPlayerPed(-1);
@@ -55,22 +52,28 @@ void HookOf_ProcessGame() {
     int n = recvfrom(sockfd, buffer, sizeof(buffer) - 1, 0, (struct sockaddr*)&godotAddr, &len);
     if (n > 0) {
         buffer[n] = '\0';
-        float gx, gy, gz, rx, ry, rz;
-        if (sscanf(buffer, "POS,%f,%f,%f,%f,%f,%f", &gx, &gy, &gz, &rx, &ry, &rz) == 6) {
-            CMatrix* mat = *(CMatrix**)((uintptr_t)player + 0x14);
-            if (mat) {
-                // Siap disambungkan ke koordinat NPC
-            }
-        }
     }
 }
 
 extern "C" void OnModLoad() {
     pGameLib = aml->GetLib("libGTASA.so");
-    if (!pGameLib) return;
+    if (!pGameLib) {
+        LOGE("libGTASA.so tidak ditemukan!");
+        return;
+    }
 
     InitUDP();
-    SET_TO(FindPlayerPed, aml->GetSym(pGameLib, "_Z13FindPlayerPedi"));
-    HOOKPLT(ProcessGame, aml->GetSym(pGameLib, "_ZN5CGame7ProcessEv"));
-    LOGI("Jembatan UDP ke Godot 127.0.0.1:8888 aktif!");
+
+    void* symFindPlayer = aml->GetSym(pGameLib, "_Z13FindPlayerPedi");
+    if (symFindPlayer) {
+        SET_TO(FindPlayerPed, symFindPlayer);
+    }
+
+    void* symProcess = aml->GetSym(pGameLib, "_ZN5CGame7ProcessEv");
+    if (symProcess) {
+        HOOK(ProcessGame, symProcess);
+        LOGI("Hook CGame::Process berhasil dipasang!");
+    } else {
+        LOGE("Simbol CGame::Process tidak ditemukan, melewati hook agar tidak FC.");
+    }
 }
